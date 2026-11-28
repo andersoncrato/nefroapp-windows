@@ -86,9 +86,12 @@ const metadata = await mapLimit(files, 8, async file => {
     size: response.headers.get('content-length') || ''
   };
 });
-if (metadata.some(item => !item.etag && !item.modified && !item.size)) {
-  throw new Error('A hospedagem não forneceu identificador de versão para algum arquivo.');
-}
+const unversioned = metadata.filter(item => !item.etag && !item.modified && !item.size);
+await mapLimit(unversioned, 4, async item => {
+  const response = await fetch(urlFor(item.path));
+  if (!response.ok) throw new Error('Falha ao identificar recurso sem cabeçalho de versão: ' + item.path);
+  item.sha256 = hash(Buffer.from(await response.arrayBuffer()));
+});
 const canonical = JSON.stringify(metadata);
 const siteHash = hash(canonical);
 await writeFile('site-etags.json', canonical + '\n');
@@ -108,9 +111,11 @@ await mapLimit(files, 6, async item => {
   if (expected.etag && receivedEtag && expected.etag !== receivedEtag) {
     throw new Error('A origem mudou durante o download: ' + item.path);
   }
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (expected.sha256 && hash(bytes) !== expected.sha256) throw new Error('A origem mudou durante o download: ' + item.path);
   const target = path.join('dist', ...item.path.split('/'));
   await mkdir(path.dirname(target), {recursive: true});
-  await writeFile(target, Buffer.from(await response.arrayBuffer()));
+  await writeFile(target, bytes);
 });
 const version = process.env.APP_VERSION || '0.263.0';
 const packageData = {
