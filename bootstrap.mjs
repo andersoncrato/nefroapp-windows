@@ -103,17 +103,17 @@ if (process.argv.includes('--check')) {
 }
 
 await mkdir('dist', {recursive: true});
-await mapLimit(files, 6, async item => {
-  const response = await fetch(urlFor(item.path));
-  if (!response.ok) throw new Error('Falha ao baixar recurso: ' + item.path + ' (' + response.status + ')');
-  const expected = metadata.find(entry => entry.path === item.path);
+await mapLimit(files, 6, async file => {
+  const response = await fetch(urlFor(file));
+  if (!response.ok) throw new Error('Falha ao baixar recurso: ' + file + ' (' + response.status + ')');
+  const expected = metadata.find(entry => entry.path === file);
   const receivedEtag = response.headers.get('etag') || '';
   if (expected.etag && receivedEtag && expected.etag !== receivedEtag) {
-    throw new Error('A origem mudou durante o download: ' + item.path);
+    throw new Error('A origem mudou durante o download: ' + file);
   }
   const bytes = Buffer.from(await response.arrayBuffer());
-  if (expected.sha256 && hash(bytes) !== expected.sha256) throw new Error('A origem mudou durante o download: ' + item.path);
-  const target = path.join('dist', ...item.path.split('/'));
+  if (expected.sha256 && hash(bytes) !== expected.sha256) throw new Error('A origem mudou durante o download: ' + file);
+  const target = path.join('dist', ...file.split('/'));
   await mkdir(path.dirname(target), {recursive: true});
   await writeFile(target, bytes);
 });
