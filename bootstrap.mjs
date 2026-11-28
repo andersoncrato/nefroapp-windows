@@ -130,7 +130,7 @@ const packageData = {
     appId: 'br.com.mearim.nefroapp',
     productName: 'NefroAPP Mearim',
     directories: {output: 'release'},
-    files: ['main.cjs','package.json'],
+    files: ['main.cjs','preload.cjs','package.json'],
     extraResources: [{from: 'dist', to: 'nefroapp'}],
     publish: [{provider: 'generic', url: 'https://github.com/andersoncrato/nefroapp-windows/releases/latest/download'}],
     win: {icon: 'dist/nefroapp-symbol.png', target: [{target: 'nsis', arch: ['x64']}]},
@@ -141,7 +141,7 @@ const packageData = {
 await writeFile('package.json', JSON.stringify(packageData, null, 2) + '\n');
 const main = String.raw`'use strict';
 
-const { app, BrowserWindow, shell, dialog } = require('electron');
+const { app, BrowserWindow, shell, dialog, ipcMain } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const path = require('node:path');
 const { pathToFileURL, fileURLToPath } = require('node:url');
@@ -153,6 +153,7 @@ const localRoot = app.isPackaged
 const localRootResolved = path.resolve(localRoot);
 const startUrl = pathToFileURL(path.join(localRootResolved, 'index.html')).href;
 const secureWebPreferences = {
+  preload: path.join(__dirname, 'preload.cjs'),
   contextIsolation: true,
   nodeIntegration: false,
   sandbox: true,
@@ -232,9 +233,36 @@ function enableUpdates() {
     });
     if (answer.response === 0) autoUpdater.quitAndInstall();
   });
-  const check = () => void autoUpdater.checkForUpdates().catch(() => {});
-  setTimeout(check, 7000);
-  setInterval(check, 12 * 60 * 60 * 1000).unref();
+  let updateCheckPromise = null;
+  let lastUpdateCheckAt = 0;
+  let lastUpdateCheckResult = null;
+  const check = () => {
+    if (updateCheckPromise) return updateCheckPromise;
+    if (lastUpdateCheckAt && Date.now() - lastUpdateCheckAt < 30000) {
+      return Promise.resolve(lastUpdateCheckResult);
+    }
+    lastUpdateCheckAt = Date.now();
+    updateCheckPromise = autoUpdater.checkForUpdates()
+      .then(result => { lastUpdateCheckResult = result; return result; })
+      .catch(() => { lastUpdateCheckResult = null; return null; })
+      .finally(() => { updateCheckPromise = null; });
+    return updateCheckPromise;
+  };
+  ipcMain.handle('nefroapp:check-updates', async () => {
+    const result = await check();
+    if (!result) return {status: 'offline'};
+    return {
+      status: result.isUpdateAvailable ? 'available' : 'current',
+      version: result.updateInfo && result.updateInfo.version
+    };
+  });
+  ipcMain.on('nefroapp:network-online', () => {
+    lastUpdateCheckAt = 0;
+    lastUpdateCheckResult = null;
+    void check();
+  });
+  setTimeout(() => { lastUpdateCheckAt = 0; void check(); }, 7000);
+  setInterval(() => { lastUpdateCheckAt = 0; lastUpdateCheckResult = null; void check(); }, 12 * 60 * 60 * 1000).unref();
 }
 
 app.whenReady().then(() => {
@@ -250,4 +278,19 @@ app.on('window-all-closed', () => {
 });
 `;
 await writeFile('main.cjs', main);
+const preload = String.raw`'use strict';
+
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('nefroappDesktop', Object.freeze({
+  checkForUpdates: () => ipcRenderer.invoke('nefroapp:check-updates')
+}));
+
+if (typeof window !== 'undefined') {
+  const notifyOnline = () => ipcRenderer.send('nefroapp:network-online');
+  window.addEventListener('online', notifyOnline);
+  if (typeof navigator !== 'undefined' && navigator.onLine) notifyOnline();
+}
+`;
+await writeFile('preload.cjs', preload);
 console.log('Conteúdo offline montado: ' + files.length + ' arquivos; versão ' + version + '; SHA-256 ' + siteHash);
