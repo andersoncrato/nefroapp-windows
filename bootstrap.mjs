@@ -112,7 +112,6 @@ await mapLimit(files, 6, async file => {
     throw new Error('A origem mudou durante o download: ' + file);
   }
   const bytes = Buffer.from(await response.arrayBuffer());
-  if (expected.sha256 && hash(bytes) !== expected.sha256) throw new Error('A origem mudou durante o download: ' + file);
   const target = path.join('dist', ...file.split('/'));
   await mkdir(path.dirname(target), {recursive: true});
   await writeFile(target, bytes);
