@@ -207,31 +207,38 @@ function enableUpdates() {
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.on('error', () => {});
-  autoUpdater.on('update-available', async info => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    const answer = await dialog.showMessageBox(mainWindow, {
-      type: 'info',
-      title: 'Atualização do NefroAPP',
-      message: 'A versão ' + info.version + ' está disponível.',
-      detail: 'Deseja baixar a atualização agora? O aplicativo continuará funcionando offline durante o download.',
-      buttons: ['Baixar atualização', 'Agora não'],
-      defaultId: 0,
-      cancelId: 1
-    });
-    if (answer.response === 0) void autoUpdater.downloadUpdate().catch(() => {});
+  let updatePromptPromise = null;
+  let updateInstallStarted = false;
+  const askToUpdate = info => {
+    if (!mainWindow || mainWindow.isDestroyed()) return Promise.resolve(false);
+    if (updatePromptPromise) return updatePromptPromise;
+    updatePromptPromise = (async () => {
+      const answer = await dialog.showMessageBox(mainWindow, {
+        type: 'question',
+        title: 'Atualização do NefroAPP',
+        message: 'Deseja atualizar o NefroAPP para a versão ' + info.version + '?',
+        detail: 'Se escolher atualizar, o download começará agora e o NefroAPP será reiniciado ao concluir. Se escolher agora não, a versão atual continuará em uso.',
+        buttons: ['Sim, atualizar', 'Agora não'],
+        defaultId: 0,
+        cancelId: 1
+      });
+      if (answer.response !== 0) return false;
+      try {
+        await autoUpdater.downloadUpdate();
+        return true;
+      } catch {
+        return false;
+      }
+    })().finally(() => { updatePromptPromise = null; });
+    return updatePromptPromise;
+  };
+  autoUpdater.on('update-available', info => {
+    void askToUpdate(info);
   });
-  autoUpdater.on('update-downloaded', async info => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
-    const answer = await dialog.showMessageBox(mainWindow, {
-      type: 'info',
-      title: 'Atualização pronta',
-      message: 'A versão ' + info.version + ' foi baixada.',
-      detail: 'Reinicie o NefroAPP para concluir a atualização.',
-      buttons: ['Reiniciar e atualizar', 'Depois'],
-      defaultId: 0,
-      cancelId: 1
-    });
-    if (answer.response === 0) autoUpdater.quitAndInstall();
+  autoUpdater.on('update-downloaded', () => {
+    if (updateInstallStarted) return;
+    updateInstallStarted = true;
+    autoUpdater.quitAndInstall();
   });
   let updateCheckPromise = null;
   let lastUpdateCheckAt = 0;
@@ -251,6 +258,9 @@ function enableUpdates() {
   ipcMain.handle('nefroapp:check-updates', async () => {
     const result = await check();
     if (!result) return {status: 'offline'};
+    if (result.isUpdateAvailable) {
+      void askToUpdate(result.updateInfo);
+    }
     return {
       status: result.isUpdateAvailable ? 'available' : 'current',
       version: result.updateInfo && result.updateInfo.version
