@@ -132,7 +132,7 @@ const packageData = {
     files: ['main.cjs','package.json'],
     extraResources: [{from: 'dist', to: 'nefroapp'}],
     publish: [{provider: 'generic', url: 'https://github.com/andersoncrato/nefroapp-windows/releases/latest/download'}],
-    win: {icon: 'dist/favicon.ico', target: [{target: 'nsis', arch: ['x64']}]},
+    win: {icon: 'dist/nefroapp-symbol.png', target: [{target: 'nsis', arch: ['x64']}]},
     nsis: {oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true,
       createDesktopShortcut: true, createStartMenuShortcut: true, shortcutName: 'NefroAPP Mearim'}
   }
