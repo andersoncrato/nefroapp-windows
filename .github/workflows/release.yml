@@ -1,0 +1,84 @@
+name: Build and publish NefroAPP Windows updates
+
+on:
+  schedule:
+    - cron: "17 10 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nefroapp-windows-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      APP_VERSION: 0.263.${{ github.run_number }}
+    steps:
+      - name: Check out updater configuration
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Check deployed NefroAPP files
+        run: node bootstrap.mjs --check
+
+      - name: Skip when the hosted app did not change
+        id: change
+        shell: pwsh
+        run: |
+          $current = (Get-Content site-hash.txt -Raw).Trim()
+          $previous = ""
+          try {
+            $previous = (Invoke-RestMethod "https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download/site-hash.txt").Trim()
+          } catch {
+            $previous = ""
+          }
+          if ($current -eq $previous) {
+            "changed=false" >> $env:GITHUB_OUTPUT
+          } else {
+            "changed=true" >> $env:GITHUB_OUTPUT
+          }
+
+      - name: Download the hosted app for offline use
+        if: steps.change.outputs.changed == 'true'
+        run: node bootstrap.mjs
+
+      - name: Install desktop build dependencies
+        if: steps.change.outputs.changed == 'true'
+        run: npm install --no-audit --no-fund
+
+      - name: Build the Windows installer
+        if: steps.change.outputs.changed == 'true'
+        run: npm run dist:win
+
+      - name: Add source fingerprints to the release
+        if: steps.change.outputs.changed == 'true'
+        shell: pwsh
+        run: |
+          Copy-Item site-hash.txt release/site-hash.txt
+          Copy-Item site-etags.json release/site-etags.json
+
+      - name: Publish the installer and update metadata
+        if: steps.change.outputs.changed == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.APP_VERSION }}
+          name: NefroAPP Windows ${{ env.APP_VERSION }}
+          body: |
+            Instalador offline do NefroAPP Mearim.
+            Esta versão inclui os arquivos publicados no site oficial do aplicativo e verifica atualizações ao iniciar.
+          files: |
+            release/*.exe
+            release/latest.yml
+            release/*.blockmap
+            release/site-hash.txt
+            release/site-etags.json
+          make_latest: true
+          fail_on_unmatched_files: true
