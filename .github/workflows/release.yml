@@ -47,26 +47,26 @@ jobs:
           }
 
       - name: Download the hosted app for offline use
-        if: steps.change.outputs.changed == 'true'
+        if: steps.change.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
         run: node bootstrap.mjs
 
       - name: Install desktop build dependencies
-        if: steps.change.outputs.changed == 'true'
+        if: steps.change.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
         run: npm install --no-audit --no-fund
 
       - name: Build the Windows installer
-        if: steps.change.outputs.changed == 'true'
+        if: steps.change.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
         run: npm run dist:win
 
       - name: Add source fingerprints to the release
-        if: steps.change.outputs.changed == 'true'
+        if: steps.change.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
         shell: pwsh
         run: |
           Copy-Item site-hash.txt release/site-hash.txt
           Copy-Item site-etags.json release/site-etags.json
 
       - name: Publish the installer and update metadata
-        if: steps.change.outputs.changed == 'true'
+        if: steps.change.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.APP_VERSION }}
