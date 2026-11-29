@@ -1,0 +1,52 @@
+name: Package NefroAPP Windows release ZIP
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing Windows release tag, for example v0.263.17
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
+    steps:
+      - name: Download and verify the installer
+        id: package
+        shell: bash
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]; then
+            echo "Invalid release tag: $RELEASE_TAG"
+            exit 1
+          fi
+          version="${RELEASE_TAG#v}"
+          installer="NefroAPP.Mearim.Setup.${version}.exe"
+          zip_file="NEFROAPP_Mearim_Windows_${version}.zip"
+          curl --fail --location --retry 3 --retry-all-errors --retry-delay 3 "https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/${installer}" --output "$installer"
+          python3 - "$installer" "$zip_file" <<'PY'
+          import sys
+          import zipfile
+          installer, archive = sys.argv[1], sys.argv[2]
+          with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+              z.write(installer)
+          with zipfile.ZipFile(archive) as z:
+              assert z.testzip() is None, "ZIP integrity check failed"
+              assert z.namelist() == [installer], "Unexpected ZIP contents"
+          PY
+          echo "zip_file=$zip_file" >> "$GITHUB_OUTPUT"
+
+      - name: Attach the ZIP to the existing GitHub release
+        run: gh release upload "$RELEASE_TAG" "${{ steps.package.outputs.zip_file }}" --clobber --repo "$GITHUB_REPOSITORY"
+
+      - name: Verify the release asset
+        shell: bash
+        run: |
+          zip_file="${{ steps.package.outputs.zip_file }}"
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -Fx "$zip_file"
