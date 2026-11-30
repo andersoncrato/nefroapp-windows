@@ -143,6 +143,7 @@ const main = String.raw`'use strict';
 
 const { app, BrowserWindow, shell, dialog, ipcMain } = require('electron');
 const { autoUpdater } = require('electron-updater');
+const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL, fileURLToPath } = require('node:url');
 
@@ -206,73 +207,231 @@ function enableUpdates() {
   if (!app.isPackaged || process.platform !== 'win32') return;
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = true;
-  autoUpdater.on('error', () => {});
+
+  const logPath = path.join(app.getPath('userData'), 'updater.log');
+  const formatLogPart = value => {
+    if (value instanceof Error) return value.stack || value.message;
+    if (typeof value === 'string') return value;
+    try { return JSON.stringify(value); } catch { return String(value); }
+  };
+  const logUpdate = (level, ...values) => {
+    try {
+      fs.mkdirSync(path.dirname(logPath), {recursive: true});
+      fs.appendFileSync(logPath, new Date().toISOString() + ' [' + level + '] ' + values.map(formatLogPart).join(' ') + '\n');
+    } catch {}
+  };
+  autoUpdater.logger = {
+    info: (...values) => logUpdate('INFO', ...values),
+    warn: (...values) => logUpdate('WARN', ...values),
+    error: (...values) => logUpdate('ERROR', ...values),
+    debug: (...values) => logUpdate('DEBUG', ...values)
+  };
+
+  const showUpdateMessage = options => {
+    try {
+      if (mainWindow && !mainWindow.isDestroyed()) return dialog.showMessageBox(mainWindow, options);
+      return dialog.showMessageBox(options);
+    } catch (error) {
+      logUpdate('ERROR', 'Could not show update dialog', error);
+      return Promise.resolve({response: 0});
+    }
+  };
+  const describeError = error => {
+    const message = error && error.message ? error.message : String(error || 'Erro sem detalhes');
+    const code = error && error.code ? ' (' + error.code + ')' : '';
+    return message + code;
+  };
+
+  logUpdate('INFO', 'Update system started; app version=' + app.getVersion());
+
   let updatePromptPromise = null;
   let updateInstallStarted = false;
+  let updateCheckPromise = null;
+  let lastUpdateCheckAt = 0;
+  let lastUpdateCheckResult = null;
+  let lastUpdateCheckError = null;
+  let lastLoggedProgressStep = -1;
+
   const askToUpdate = info => {
     if (!mainWindow || mainWindow.isDestroyed()) return Promise.resolve(false);
     if (updatePromptPromise) return updatePromptPromise;
     updatePromptPromise = (async () => {
-      const answer = await dialog.showMessageBox(mainWindow, {
+      const answer = await showUpdateMessage({
         type: 'question',
         title: 'Atualização do NefroAPP',
         message: 'Deseja atualizar o NefroAPP para a versão ' + info.version + '?',
-        detail: 'Se escolher atualizar, o download começará agora e o NefroAPP será reiniciado ao concluir. Se escolher agora não, a versão atual continuará em uso.',
+        detail: 'Se escolher atualizar, o download começará agora. Ao concluir, o aplicativo pedirá confirmação para instalar e reiniciar.',
         buttons: ['Sim, atualizar', 'Agora não'],
         defaultId: 0,
         cancelId: 1
       });
-      if (answer.response !== 0) return false;
+      if (answer.response !== 0) {
+        logUpdate('INFO', 'User postponed update ' + info.version);
+        return false;
+      }
       try {
+        logUpdate('INFO', 'User accepted update ' + info.version);
+        await showUpdateMessage({
+          type: 'info',
+          title: 'Baixando atualização',
+          message: 'O download da versão ' + info.version + ' foi iniciado.',
+          detail: 'O instalador é grande. Mantenha o NefroAPP aberto e conectado à internet; a barra de tarefas mostrará o progresso. Quando terminar, aparecerá uma opção para instalar e reiniciar.',
+          buttons: ['Entendi'],
+          defaultId: 0
+        });
         await autoUpdater.downloadUpdate();
         return true;
-      } catch {
+      } catch (error) {
+        logUpdate('ERROR', 'Update download failed', error);
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setProgressBar(-1);
+        await showUpdateMessage({
+          type: 'error',
+          title: 'Falha ao baixar atualização',
+          message: 'A versão ' + info.version + ' não foi baixada.',
+          detail: describeError(error) + '\n\nConfira a conexão com a internet e tente novamente. O NefroAPP continua disponível na versão atual.',
+          buttons: ['OK'],
+          defaultId: 0
+        });
         return false;
       }
     })().finally(() => { updatePromptPromise = null; });
     return updatePromptPromise;
   };
+
+  autoUpdater.on('checking-for-update', () => logUpdate('INFO', 'Checking for updates'));
   autoUpdater.on('update-available', info => {
+    logUpdate('INFO', 'Update available: ' + info.version);
     void askToUpdate(info);
   });
-  autoUpdater.on('update-downloaded', () => {
-    if (updateInstallStarted) return;
-    updateInstallStarted = true;
-    autoUpdater.quitAndInstall();
+  autoUpdater.on('update-not-available', info => {
+    logUpdate('INFO', 'No update available; latest version=' + (info && info.version));
   });
-  let updateCheckPromise = null;
-  let lastUpdateCheckAt = 0;
-  let lastUpdateCheckResult = null;
-  const check = () => {
+  autoUpdater.on('download-progress', progress => {
+    const percent = Math.max(0, Math.min(100, Number(progress.percent) || 0));
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setProgressBar(percent / 100);
+    const step = Math.floor(percent / 10);
+    if (step > lastLoggedProgressStep) {
+      lastLoggedProgressStep = step;
+      logUpdate('INFO', 'Download progress ' + percent.toFixed(1) + '%');
+    }
+  });
+  autoUpdater.on('update-downloaded', info => {
+    if (updateInstallStarted) return;
+    logUpdate('INFO', 'Update downloaded: ' + (info && info.version));
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setProgressBar(-1);
+    void (async () => {
+      const answer = await showUpdateMessage({
+        type: 'info',
+        title: 'Atualização pronta para instalar',
+        message: 'A versão ' + (info && info.version ? info.version : 'nova') + ' foi baixada.',
+        detail: 'Clique em “Instalar e reiniciar”. Se o Windows solicitar autorização para alterar arquivos do sistema, escolha “Sim”.',
+        buttons: ['Instalar e reiniciar', 'Mais tarde'],
+        defaultId: 0,
+        cancelId: 1
+      });
+      if (answer.response !== 0) {
+        logUpdate('INFO', 'User postponed installation');
+        return;
+      }
+      updateInstallStarted = true;
+      try {
+        logUpdate('INFO', 'Starting update installer');
+        autoUpdater.quitAndInstall(false, true);
+      } catch (error) {
+        updateInstallStarted = false;
+        logUpdate('ERROR', 'Could not start update installer', error);
+        await showUpdateMessage({
+          type: 'error',
+          title: 'Falha ao iniciar instalação',
+          message: 'O download terminou, mas o instalador não iniciou.',
+          detail: describeError(error) + '\n\nFeche o NefroAPP e tente “Checar atualização” novamente.',
+          buttons: ['OK'],
+          defaultId: 0
+        });
+      }
+    })();
+  });
+  autoUpdater.on('error', error => {
+    logUpdate('ERROR', 'Updater event error', error);
+    if (updateInstallStarted) {
+      updateInstallStarted = false;
+      void showUpdateMessage({
+        type: 'error',
+        title: 'Falha ao instalar atualização',
+        message: 'O instalador não concluiu a atualização.',
+        detail: describeError(error) + '\n\nO NefroAPP continuará na versão atual.',
+        buttons: ['OK'],
+        defaultId: 0
+      });
+    }
+  });
+
+  const check = force => {
     if (updateCheckPromise) return updateCheckPromise;
-    if (lastUpdateCheckAt && Date.now() - lastUpdateCheckAt < 30000) {
+    if (!force && lastUpdateCheckAt && Date.now() - lastUpdateCheckAt < 30000) {
       return Promise.resolve(lastUpdateCheckResult);
     }
     lastUpdateCheckAt = Date.now();
+    lastUpdateCheckError = null;
     updateCheckPromise = autoUpdater.checkForUpdates()
-      .then(result => { lastUpdateCheckResult = result; return result; })
-      .catch(() => { lastUpdateCheckResult = null; return null; })
+      .then(result => {
+        lastUpdateCheckResult = result;
+        logUpdate('INFO', 'Check completed; available=' + Boolean(result && result.isUpdateAvailable));
+        return result;
+      })
+      .catch(error => {
+        lastUpdateCheckError = error;
+        lastUpdateCheckResult = null;
+        logUpdate('ERROR', 'Update check failed', error);
+        return null;
+      })
       .finally(() => { updateCheckPromise = null; });
     return updateCheckPromise;
   };
+
   ipcMain.handle('nefroapp:check-updates', async () => {
-    const result = await check();
-    if (!result) return {status: 'offline'};
+    logUpdate('INFO', 'Manual update check requested');
+    const result = await check(true);
+    if (!result) {
+      const detail = lastUpdateCheckError
+        ? describeError(lastUpdateCheckError)
+        : 'Não foi possível obter uma resposta do serviço de atualização.';
+      await showUpdateMessage({
+        type: 'warning',
+        title: 'Não foi possível verificar',
+        message: 'O NefroAPP não conseguiu consultar a atualização agora.',
+        detail: detail + '\n\nConfira a conexão com a internet e tente novamente.',
+        buttons: ['OK'],
+        defaultId: 0
+      });
+      return {status: 'error', message: detail};
+    }
     if (result.isUpdateAvailable) {
       void askToUpdate(result.updateInfo);
+      return {status: 'available', version: result.updateInfo && result.updateInfo.version};
     }
-    return {
-      status: result.isUpdateAvailable ? 'available' : 'current',
-      version: result.updateInfo && result.updateInfo.version
-    };
+    await showUpdateMessage({
+      type: 'info',
+      title: 'NefroAPP atualizado',
+      message: 'Você já está usando a versão mais recente (' + app.getVersion() + ').',
+      buttons: ['OK'],
+      defaultId: 0
+    });
+    return {status: 'current', version: app.getVersion()};
   });
+
   ipcMain.on('nefroapp:network-online', () => {
+    logUpdate('INFO', 'Network reported online');
     lastUpdateCheckAt = 0;
     lastUpdateCheckResult = null;
-    void check();
+    void check(false);
   });
-  setTimeout(() => { lastUpdateCheckAt = 0; void check(); }, 7000);
-  setInterval(() => { lastUpdateCheckAt = 0; lastUpdateCheckResult = null; void check(); }, 12 * 60 * 60 * 1000).unref();
+  setTimeout(() => { lastUpdateCheckAt = 0; void check(false); }, 7000);
+  setInterval(() => {
+    lastUpdateCheckAt = 0;
+    lastUpdateCheckResult = null;
+    void check(false);
+  }, 12 * 60 * 60 * 1000).unref();
 }
 
 app.whenReady().then(() => {
@@ -286,6 +445,7 @@ app.whenReady().then(() => {
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
+
 `;
 await writeFile('main.cjs', main);
 const preload = String.raw`'use strict';
