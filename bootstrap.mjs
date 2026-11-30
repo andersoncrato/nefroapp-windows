@@ -4,7 +4,7 @@ import path from 'node:path';
 
 const base = 'https://nefroapp-mearim.andersoncrato.chatgpt.site/';
 const known = [
-  'index.html','global-export.js','ui-enhancements.js','avf.js','encaminhamento-tx.js',
+  'index.html','nefrodrugs/index.html','global-export.js','ui-enhancements.js','avf.js','encaminhamento-tx.js',
   'dialysis-prescription.js','monitoring-maps.js','print-actions.js','solicitacao-exames-print.js',
   'calculadoras-hidro.html','hd-transito.js','nefroapp-ajustes.js','apple-touch-icon.png',
   'nefroapp-print-logo.png','kfre-calculator.js','sw.js','tfd-sus.html','access-gate.js',
@@ -39,10 +39,10 @@ async function mapLimit(items, limit, fn) {
 
 async function discover() {
   const found = new Set(known);
-  const queue = ['index.html'];
+  const queue = ['index.html','nefrodrugs/index.html'];
   const seen = new Set();
   const pattern = /(?:src|href|poster|data-src)\s*=\s*["']([^"'#]+)["']/gi;
-  const textAsset = /["']((?:\/?[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.(?:js|css|html|pdf|png|jpe?g|svg|ico|webmanifest|woff2?)(?:\?[^"']*)?)["']/gi;
+  const textAsset = /["']((?:\/?[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.(?:js|css|html|json|pdf|png|jpe?g|svg|ico|webmanifest|woff2?)(?:\?[^"']*)?)["']/gi;
   while (queue.length) {
     const file = queue.shift();
     if (seen.has(file)) continue;
@@ -58,14 +58,15 @@ async function discover() {
     for (const item of candidates) {
       const candidate = item.value;
       if (/^(?:https?:|data:|mailto:|tel:|#|\/\/)/i.test(candidate)) continue;
-      if (item.dynamic && !/^(?:downloads|assets)\//i.test(candidate.replace(/^\.\//,''))) continue;
-      if (!candidate.includes('/') && !known.includes(candidate)) continue;
-      const clean = candidate.split(/[?#]/)[0].replace(/^\.\//,'').replace(/^\//,'');
-      if (!clean || clean.includes('..')) continue;
-      const target = new URL(clean, base);
+      if (item.dynamic && !/^(?:downloads|assets)\//i.test(candidate.replace(/^\.\//,'')) && !(file.startsWith('nefrodrugs/') && /\.json(?:[?#]|$)/i.test(candidate))) continue;
+      if (!candidate.includes('/') && !known.includes(candidate) && !file.includes('/')) continue;
+      const clean = candidate.split(/[?#]/)[0];
+      if (!clean) continue;
+      const target = new URL(clean, urlFor(file));
       if (target.origin !== new URL(base).origin) continue;
-      const targetPath = decodeURIComponent(target.pathname.replace(/^\//,''));
-      if (!/\.(?:js|css|html|pdf|png|jpe?g|svg|ico|webmanifest|woff2?)$/i.test(targetPath)) continue;
+      const targetPath = decodeURIComponent(target.pathname.replace(/^\/+/, ''));
+      if (!targetPath || targetPath.split('/').includes('..')) continue;
+      if (!/\.(?:js|css|html|json|pdf|png|jpe?g|svg|ico|webmanifest|woff2?)$/i.test(targetPath)) continue;
       if (!found.has(targetPath)) {
         found.add(targetPath);
         if (/\.(?:html|js|css|webmanifest)$/i.test(targetPath)) queue.push(targetPath);
@@ -172,11 +173,25 @@ function isLocalAppFile(value) {
   }
 }
 
+function normalizeLocalUrl(value) {
+  if (!isLocalAppFile(value)) return value;
+  try {
+    const targetPath = path.resolve(fileURLToPath(value));
+    if (!fs.statSync(targetPath).isDirectory()) return value;
+    const indexPath = path.join(targetPath, 'index.html');
+    const indexUrl = pathToFileURL(indexPath).href;
+    return fs.existsSync(indexPath) && isLocalAppFile(indexUrl) ? indexUrl : value;
+  } catch {
+    return value;
+  }
+}
+
 function openExternal(value) {
   if (/^(https?:|mailto:|tel:)/i.test(value)) void shell.openExternal(value);
 }
 
 function createWindow(url = startUrl) {
+  url = normalizeLocalUrl(url);
   const window = new BrowserWindow({
     width: 1360,
     height: 900,
@@ -194,7 +209,14 @@ function createWindow(url = startUrl) {
     return {action: 'deny'};
   });
   window.webContents.on('will-navigate', (event, target) => {
-    if (isLocalAppFile(target)) return;
+    if (isLocalAppFile(target)) {
+      const normalized = normalizeLocalUrl(target);
+      if (normalized !== target) {
+        event.preventDefault();
+        void window.loadURL(normalized);
+      }
+      return;
+    }
     event.preventDefault();
     openExternal(target);
   });
