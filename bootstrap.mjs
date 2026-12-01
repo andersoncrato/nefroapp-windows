@@ -21,6 +21,194 @@ const known = [
   'downloads/guia-pratico-internapocus-v1.pdf','downloads/Termo_Consentimento_Hemodialise_Editavel.pdf',
   'downloads/ebook-nefrologia-guia-de-estudo.pdf'
 ];
+const pdfJsAssets = [
+  "assets/pdfjs/pdf.min.mjs",
+  "assets/pdfjs/pdf.worker.min.mjs",
+  "assets/pdfjs/standard_fonts/LiberationSans-Regular.ttf",
+  "assets/pdfjs/standard_fonts/LiberationSans-Italic.ttf",
+  "assets/pdfjs/standard_fonts/LiberationSans-BoldItalic.ttf",
+  "assets/pdfjs/standard_fonts/LiberationSans-Bold.ttf",
+  "assets/pdfjs/standard_fonts/LICENSE_LIBERATION",
+  "assets/pdfjs/standard_fonts/LICENSE_FOXIT",
+  "assets/pdfjs/standard_fonts/FoxitSymbol.pfb",
+  "assets/pdfjs/standard_fonts/FoxitSerifItalic.pfb",
+  "assets/pdfjs/standard_fonts/FoxitSerifBoldItalic.pfb",
+  "assets/pdfjs/standard_fonts/FoxitSerifBold.pfb",
+  "assets/pdfjs/standard_fonts/FoxitSerif.pfb",
+  "assets/pdfjs/standard_fonts/FoxitFixedItalic.pfb",
+  "assets/pdfjs/standard_fonts/FoxitFixedBoldItalic.pfb",
+  "assets/pdfjs/standard_fonts/FoxitFixedBold.pfb",
+  "assets/pdfjs/standard_fonts/FoxitFixed.pfb",
+  "assets/pdfjs/standard_fonts/FoxitDingbats.pfb",
+  "assets/pdfjs/cmaps/78-EUC-H.bcmap",
+  "assets/pdfjs/cmaps/78-EUC-V.bcmap",
+  "assets/pdfjs/cmaps/78-H.bcmap",
+  "assets/pdfjs/cmaps/78-RKSJ-H.bcmap",
+  "assets/pdfjs/cmaps/78-RKSJ-V.bcmap",
+  "assets/pdfjs/cmaps/78-V.bcmap",
+  "assets/pdfjs/cmaps/78ms-RKSJ-H.bcmap",
+  "assets/pdfjs/cmaps/78ms-RKSJ-V.bcmap",
+  "assets/pdfjs/cmaps/83pv-RKSJ-H.bcmap",
+  "assets/pdfjs/cmaps/90ms-RKSJ-H.bcmap",
+  "assets/pdfjs/cmaps/90ms-RKSJ-V.bcmap",
+  "assets/pdfjs/cmaps/90msp-RKSJ-H.bcmap",
+  "assets/pdfjs/cmaps/90msp-RKSJ-V.bcmap",
+  "assets/pdfjs/cmaps/90pv-RKSJ-H.bcmap",
+  "assets/pdfjs/cmaps/90pv-RKSJ-V.bcmap",
+  "assets/pdfjs/cmaps/Add-H.bcmap",
+  "assets/pdfjs/cmaps/Add-RKSJ-H.bcmap",
+  "assets/pdfjs/cmaps/Add-RKSJ-V.bcmap",
+  "assets/pdfjs/cmaps/Add-V.bcmap",
+  "assets/pdfjs/cmaps/Adobe-CNS1-0.bcmap",
+  "assets/pdfjs/cmaps/Adobe-CNS1-1.bcmap",
+  "assets/pdfjs/cmaps/Adobe-CNS1-2.bcmap",
+  "assets/pdfjs/cmaps/Adobe-CNS1-3.bcmap",
+  "assets/pdfjs/cmaps/Adobe-CNS1-4.bcmap",
+  "assets/pdfjs/cmaps/Adobe-CNS1-5.bcmap",
+  "assets/pdfjs/cmaps/Adobe-CNS1-6.bcmap",
+  "assets/pdfjs/cmaps/Adobe-CNS1-UCS2.bcmap",
+  "assets/pdfjs/cmaps/Adobe-GB1-0.bcmap",
+  "assets/pdfjs/cmaps/Adobe-GB1-1.bcmap",
+  "assets/pdfjs/cmaps/Adobe-GB1-2.bcmap",
+  "assets/pdfjs/cmaps/Adobe-GB1-3.bcmap",
+  "assets/pdfjs/cmaps/Adobe-GB1-4.bcmap",
+  "assets/pdfjs/cmaps/Adobe-GB1-5.bcmap",
+  "assets/pdfjs/cmaps/Adobe-GB1-UCS2.bcmap",
+  "assets/pdfjs/cmaps/Adobe-Japan1-0.bcmap",
+  "assets/pdfjs/cmaps/Adobe-Japan1-1.bcmap",
+  "assets/pdfjs/cmaps/Adobe-Japan1-2.bcmap",
+  "assets/pdfjs/cmaps/Adobe-Japan1-3.bcmap",
+  "assets/pdfjs/cmaps/Adobe-Japan1-4.bcmap",
+  "assets/pdfjs/cmaps/Adobe-Japan1-5.bcmap",
+  "assets/pdfjs/cmaps/Adobe-Japan1-6.bcmap",
+  "assets/pdfjs/cmaps/Adobe-Japan1-UCS2.bcmap",
+  "assets/pdfjs/cmaps/Adobe-Korea1-0.bcmap",
+  "assets/pdfjs/cmaps/Adobe-Korea1-1.bcmap",
+  "assets/pdfjs/cmaps/Adobe-Korea1-2.bcmap",
+  "assets/pdfjs/cmaps/Adobe-Korea1-UCS2.bcmap",
+  "assets/pdfjs/cmaps/B5-H.bcmap",
+  "assets/pdfjs/cmaps/B5-V.bcmap",
+  "assets/pdfjs/cmaps/B5pc-H.bcmap",
+  "assets/pdfjs/cmaps/B5pc-V.bcmap",
+  "assets/pdfjs/cmaps/CNS-EUC-H.bcmap",
+  "assets/pdfjs/cmaps/CNS-EUC-V.bcmap",
+  "assets/pdfjs/cmaps/CNS1-H.bcmap",
+  "assets/pdfjs/cmaps/CNS1-V.bcmap",
+  "assets/pdfjs/cmaps/CNS2-H.bcmap",
+  "assets/pdfjs/cmaps/CNS2-V.bcmap",
+  "assets/pdfjs/cmaps/ETHK-B5-H.bcmap",
+  "assets/pdfjs/cmaps/ETHK-B5-V.bcmap",
+  "assets/pdfjs/cmaps/ETen-B5-H.bcmap",
+  "assets/pdfjs/cmaps/ETen-B5-V.bcmap",
+  "assets/pdfjs/cmaps/ETenms-B5-H.bcmap",
+  "assets/pdfjs/cmaps/ETenms-B5-V.bcmap",
+  "assets/pdfjs/cmaps/EUC-H.bcmap",
+  "assets/pdfjs/cmaps/EUC-V.bcmap",
+  "assets/pdfjs/cmaps/Ext-H.bcmap",
+  "assets/pdfjs/cmaps/Ext-RKSJ-H.bcmap",
+  "assets/pdfjs/cmaps/Ext-RKSJ-V.bcmap",
+  "assets/pdfjs/cmaps/Ext-V.bcmap",
+  "assets/pdfjs/cmaps/GB-EUC-H.bcmap",
+  "assets/pdfjs/cmaps/GB-EUC-V.bcmap",
+  "assets/pdfjs/cmaps/GB-H.bcmap",
+  "assets/pdfjs/cmaps/GB-V.bcmap",
+  "assets/pdfjs/cmaps/GBK-EUC-H.bcmap",
+  "assets/pdfjs/cmaps/GBK-EUC-V.bcmap",
+  "assets/pdfjs/cmaps/GBK2K-H.bcmap",
+  "assets/pdfjs/cmaps/GBK2K-V.bcmap",
+  "assets/pdfjs/cmaps/GBKp-EUC-H.bcmap",
+  "assets/pdfjs/cmaps/GBKp-EUC-V.bcmap",
+  "assets/pdfjs/cmaps/GBT-EUC-H.bcmap",
+  "assets/pdfjs/cmaps/GBT-EUC-V.bcmap",
+  "assets/pdfjs/cmaps/GBT-H.bcmap",
+  "assets/pdfjs/cmaps/GBT-V.bcmap",
+  "assets/pdfjs/cmaps/GBTpc-EUC-H.bcmap",
+  "assets/pdfjs/cmaps/GBTpc-EUC-V.bcmap",
+  "assets/pdfjs/cmaps/GBpc-EUC-H.bcmap",
+  "assets/pdfjs/cmaps/GBpc-EUC-V.bcmap",
+  "assets/pdfjs/cmaps/H.bcmap",
+  "assets/pdfjs/cmaps/HKdla-B5-H.bcmap",
+  "assets/pdfjs/cmaps/HKdla-B5-V.bcmap",
+  "assets/pdfjs/cmaps/HKdlb-B5-H.bcmap",
+  "assets/pdfjs/cmaps/HKdlb-B5-V.bcmap",
+  "assets/pdfjs/cmaps/HKgccs-B5-H.bcmap",
+  "assets/pdfjs/cmaps/HKgccs-B5-V.bcmap",
+  "assets/pdfjs/cmaps/HKm314-B5-H.bcmap",
+  "assets/pdfjs/cmaps/HKm314-B5-V.bcmap",
+  "assets/pdfjs/cmaps/HKm471-B5-H.bcmap",
+  "assets/pdfjs/cmaps/HKm471-B5-V.bcmap",
+  "assets/pdfjs/cmaps/HKscs-B5-H.bcmap",
+  "assets/pdfjs/cmaps/HKscs-B5-V.bcmap",
+  "assets/pdfjs/cmaps/Hankaku.bcmap",
+  "assets/pdfjs/cmaps/Hiragana.bcmap",
+  "assets/pdfjs/cmaps/KSC-EUC-H.bcmap",
+  "assets/pdfjs/cmaps/KSC-EUC-V.bcmap",
+  "assets/pdfjs/cmaps/KSC-H.bcmap",
+  "assets/pdfjs/cmaps/KSC-Johab-H.bcmap",
+  "assets/pdfjs/cmaps/KSC-Johab-V.bcmap",
+  "assets/pdfjs/cmaps/KSC-V.bcmap",
+  "assets/pdfjs/cmaps/KSCms-UHC-H.bcmap",
+  "assets/pdfjs/cmaps/KSCms-UHC-HW-H.bcmap",
+  "assets/pdfjs/cmaps/KSCms-UHC-HW-V.bcmap",
+  "assets/pdfjs/cmaps/KSCms-UHC-V.bcmap",
+  "assets/pdfjs/cmaps/KSCpc-EUC-H.bcmap",
+  "assets/pdfjs/cmaps/KSCpc-EUC-V.bcmap",
+  "assets/pdfjs/cmaps/Katakana.bcmap",
+  "assets/pdfjs/cmaps/NWP-H.bcmap",
+  "assets/pdfjs/cmaps/NWP-V.bcmap",
+  "assets/pdfjs/cmaps/RKSJ-H.bcmap",
+  "assets/pdfjs/cmaps/RKSJ-V.bcmap",
+  "assets/pdfjs/cmaps/Roman.bcmap",
+  "assets/pdfjs/cmaps/UniCNS-UCS2-H.bcmap",
+  "assets/pdfjs/cmaps/UniCNS-UCS2-V.bcmap",
+  "assets/pdfjs/cmaps/UniCNS-UTF16-H.bcmap",
+  "assets/pdfjs/cmaps/UniCNS-UTF16-V.bcmap",
+  "assets/pdfjs/cmaps/UniCNS-UTF32-H.bcmap",
+  "assets/pdfjs/cmaps/UniCNS-UTF32-V.bcmap",
+  "assets/pdfjs/cmaps/UniCNS-UTF8-H.bcmap",
+  "assets/pdfjs/cmaps/UniCNS-UTF8-V.bcmap",
+  "assets/pdfjs/cmaps/UniGB-UCS2-H.bcmap",
+  "assets/pdfjs/cmaps/UniGB-UCS2-V.bcmap",
+  "assets/pdfjs/cmaps/UniGB-UTF16-H.bcmap",
+  "assets/pdfjs/cmaps/UniGB-UTF16-V.bcmap",
+  "assets/pdfjs/cmaps/UniGB-UTF32-H.bcmap",
+  "assets/pdfjs/cmaps/UniGB-UTF32-V.bcmap",
+  "assets/pdfjs/cmaps/UniGB-UTF8-H.bcmap",
+  "assets/pdfjs/cmaps/UniGB-UTF8-V.bcmap",
+  "assets/pdfjs/cmaps/UniJIS-UCS2-H.bcmap",
+  "assets/pdfjs/cmaps/UniJIS-UCS2-HW-H.bcmap",
+  "assets/pdfjs/cmaps/UniJIS-UCS2-HW-V.bcmap",
+  "assets/pdfjs/cmaps/UniJIS-UCS2-V.bcmap",
+  "assets/pdfjs/cmaps/UniJIS-UTF16-H.bcmap",
+  "assets/pdfjs/cmaps/UniJIS-UTF16-V.bcmap",
+  "assets/pdfjs/cmaps/UniJIS-UTF32-H.bcmap",
+  "assets/pdfjs/cmaps/UniJIS-UTF32-V.bcmap",
+  "assets/pdfjs/cmaps/UniJIS-UTF8-H.bcmap",
+  "assets/pdfjs/cmaps/UniJIS-UTF8-V.bcmap",
+  "assets/pdfjs/cmaps/UniJIS2004-UTF16-H.bcmap",
+  "assets/pdfjs/cmaps/UniJIS2004-UTF16-V.bcmap",
+  "assets/pdfjs/cmaps/UniJIS2004-UTF32-H.bcmap",
+  "assets/pdfjs/cmaps/UniJIS2004-UTF32-V.bcmap",
+  "assets/pdfjs/cmaps/UniJIS2004-UTF8-H.bcmap",
+  "assets/pdfjs/cmaps/UniJIS2004-UTF8-V.bcmap",
+  "assets/pdfjs/cmaps/UniJISPro-UCS2-HW-V.bcmap",
+  "assets/pdfjs/cmaps/UniJISPro-UCS2-V.bcmap",
+  "assets/pdfjs/cmaps/UniJISPro-UTF8-V.bcmap",
+  "assets/pdfjs/cmaps/UniJISX0213-UTF32-H.bcmap",
+  "assets/pdfjs/cmaps/UniJISX0213-UTF32-V.bcmap",
+  "assets/pdfjs/cmaps/UniJISX02132004-UTF32-H.bcmap",
+  "assets/pdfjs/cmaps/UniJISX02132004-UTF32-V.bcmap",
+  "assets/pdfjs/cmaps/UniKS-UCS2-H.bcmap",
+  "assets/pdfjs/cmaps/UniKS-UCS2-V.bcmap",
+  "assets/pdfjs/cmaps/UniKS-UTF16-H.bcmap",
+  "assets/pdfjs/cmaps/UniKS-UTF16-V.bcmap",
+  "assets/pdfjs/cmaps/UniKS-UTF32-H.bcmap",
+  "assets/pdfjs/cmaps/UniKS-UTF32-V.bcmap",
+  "assets/pdfjs/cmaps/UniKS-UTF8-H.bcmap",
+  "assets/pdfjs/cmaps/UniKS-UTF8-V.bcmap",
+  "assets/pdfjs/cmaps/V.bcmap",
+  "assets/pdfjs/cmaps/WP-Symbol.bcmap"
+];
 const hash = value => createHash('sha256').update(value).digest('hex');
 const urlFor = file => new URL(file === 'index.html' ? '' : file.split('/').map(encodeURIComponent).join('/'), base);
 
@@ -38,11 +226,11 @@ async function mapLimit(items, limit, fn) {
 }
 
 async function discover() {
-  const found = new Set(known);
-  const queue = ['index.html','nefrodrugs/index.html'];
+  const found = new Set([...known, ...pdfJsAssets]);
+  const queue = ['index.html','nefrodrugs/index.html','sw.js'];
   const seen = new Set();
   const pattern = /(?:src|href|poster|data-src)\s*=\s*["']([^"'#]+)["']/gi;
-  const textAsset = /["']((?:\/?[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.(?:js|css|html|json|pdf|png|jpe?g|svg|ico|webmanifest|woff2?)(?:\?[^"']*)?)["']/gi;
+  const textAsset = /["']((?:\/?[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.(?:m?js|css|html|json|pdf|png|jpe?g|webp|svg|ico|webmanifest|woff2?|ttf|pfb|bcmap)(?:\?[^"']*)?)["']/gi;
   while (queue.length) {
     const file = queue.shift();
     if (seen.has(file)) continue;
@@ -55,18 +243,21 @@ async function discover() {
     const candidates = [];
     for (const match of source.matchAll(pattern)) candidates.push({value: match[1], dynamic: false});
     for (const match of source.matchAll(textAsset)) candidates.push({value: match[1], dynamic: true});
+    if (file === 'sw.js') {
+      for (const match of source.matchAll(/["'](\.\/[^"']+)["']/g)) candidates.push({value: match[1], dynamic: false});
+    }
     for (const item of candidates) {
       const candidate = item.value;
       if (/^(?:https?:|data:|mailto:|tel:|#|\/\/)/i.test(candidate)) continue;
-      if (item.dynamic && !/^(?:downloads|assets)\//i.test(candidate.replace(/^\.\//,'')) && !(file.startsWith('nefrodrugs/') && /\.json(?:[?#]|$)/i.test(candidate))) continue;
-      if (!candidate.includes('/') && !known.includes(candidate) && !file.includes('/')) continue;
+      if (item.dynamic && file !== 'sw.js' && !/^(?:downloads|assets)\//i.test(candidate.replace(/^\.\//,'')) && !(file.startsWith('nefrodrugs/') && /\.json(?:[?#]|$)/i.test(candidate))) continue;
+      if (!candidate.includes('/') && !known.includes(candidate) && !file.includes('/') && file !== 'sw.js') continue;
       const clean = candidate.split(/[?#]/)[0];
       if (!clean) continue;
       const target = new URL(clean, urlFor(file));
       if (target.origin !== new URL(base).origin) continue;
       const targetPath = decodeURIComponent(target.pathname.replace(/^\/+/, ''));
       if (!targetPath || targetPath.split('/').includes('..')) continue;
-      if (!/\.(?:js|css|html|json|pdf|png|jpe?g|svg|ico|webmanifest|woff2?)$/i.test(targetPath)) continue;
+      if (!/\.(?:m?js|css|html|json|pdf|png|jpe?g|webp|svg|ico|webmanifest|woff2?|ttf|pfb|bcmap)$/i.test(targetPath)) continue;
       if (!found.has(targetPath)) {
         found.add(targetPath);
         if (/\.(?:html|js|css|webmanifest)$/i.test(targetPath)) queue.push(targetPath);
