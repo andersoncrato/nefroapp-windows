@@ -1,0 +1,102 @@
+name: Backup portátil NefroAPP v420
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      APP_VERSION: 0.263.23
+    steps:
+      - name: Obter fonte do empacotador Windows
+        uses: actions/checkout@v4
+      - name: Preparar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Baixar a versão publicada do Site
+        run: node bootstrap.mjs
+      - name: Montar pacote portátil e conferir integridade
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p NefroAPP-v420/site NefroAPP-v420/windows
+          cp -a dist/. NefroAPP-v420/site/
+          cp bootstrap.mjs package.json main.cjs preload.cjs README.md NefroAPP-v420/windows/
+          cp -a .github/workflows NefroAPP-v420/windows/workflows
+          cp site-etags.json site-hash.txt NefroAPP-v420/
+          cat > NefroAPP-v420/README_MIGRACAO.md <<'EOF'
+          # NefroAPP Mearim — cópia portátil da versão on-line 420
+
+          Este pacote reúne os arquivos estáticos publicados do aplicativo e a fonte do
+          empacotador Windows. O diretório `site/` pode ser editado e hospedado em
+          qualquer provedor de arquivos estáticos que ofereça HTTPS.
+
+          ## Hospedar fora do ChatGPT Sites
+          1. Extraia este ZIP. Publique o **conteúdo de `site/`** como raiz pública do site.
+          2. Use `index.html` como página inicial, sem comando de build. Preserve as
+             subpastas, os nomes (inclusive maiúsculas/acentos) e os PDFs.
+          3. Ative HTTPS e sirva JS, MJS, CSS, JSON, SVG, WebP, fontes, PDF e
+             `manifest.webmanifest` com tipos MIME adequados. O service worker
+             depende de origem segura e deve ser revisto após mudar domínio/caminho.
+          4. Revise `REFERENCIAS_A_REVISAR.txt` antes da migração: links absolutos
+             para o domínio anterior ou serviços do ChatGPT podem exigir adaptação.
+             Atualize URLs institucionais, QR codes, manifest e cache ao trocar domínio.
+          5. Teste login/perfis, 32 caixas, NEFRODRUGS, POCUS, formulários, PDFs,
+             impressão, navegação, cache e reabertura offline no novo domínio.
+             O controle de acesso implementado no navegador não protege dados
+             clínicos no servidor; use autenticação no provedor se for necessária.
+          6. Para testar localmente: `python3 -m http.server 8000 --directory site`
+             e abra `http://localhost:8000`. Não abra `index.html` via file://.
+
+          ## Fonte e limites
+          Site publicado: https://nefroapp-mearim.andersoncrato.chatgpt.site/
+          Versão do Site: 420 (commit de origem e92261763710f4c5c892ad062f6a0dace7be72df)
+          Windows: v0.263.23; código do empacotador em `windows/`.
+          `site/` é uma captura dos arquivos servidos publicamente. Histórico de
+          commits do projeto Sites, políticas de acesso e eventuais bancos privados
+          não são exportados por este pacote. Os catálogos JSON incluídos são
+          snapshots; confira fontes e datas antes de uso clínico.
+          Use `ARQUIVOS_SHA256.txt` para verificar os arquivos extraídos.
+          EOF
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          root = Path('NefroAPP-v420')
+          files = sorted(p for p in root.rglob('*') if p.is_file())
+          required = ['index.html', 'nefrodrugs/index.html', 'guia-pocus-interativo.html',
+                      'assets/pdfjs/pdf.min.mjs', 'assets/pdfjs/pdf.worker.min.mjs',
+                      'apac-sus.html', 'farmacia-popular-elenco.json']
+          missing = [p for p in required if not (root / 'site' / p).is_file()]
+          pdfs = list((root / 'site').rglob('*.pdf'))
+          if missing or len(pdfs) < 25:
+              raise SystemExit(f'Arquivos ausentes: {missing}; PDFs: {len(pdfs)}')
+          refs = []
+          for p in files:
+              if p.suffix.lower() not in {'.html','.js','.mjs','.css','.json','.webmanifest'}:
+                  continue
+              try:
+                  for n,line in enumerate(p.read_text(encoding='utf-8').splitlines(), 1):
+                      if 'chatgpt.site' in line or 'chatgpt.com' in line:
+                          refs.append(f'{p.relative_to(root)}:{n}')
+              except UnicodeError:
+                  pass
+          (root/'REFERENCIAS_A_REVISAR.txt').write_text('\n'.join(refs)+'\n', encoding='utf-8')
+          files = sorted(p for p in root.rglob('*') if p.is_file())
+          with (root/'ARQUIVOS_SHA256.txt').open('w', encoding='utf-8') as out:
+              for p in files:
+                  h = hashlib.sha256(p.read_bytes()).hexdigest()
+                  out.write(f'{h}  {p.relative_to(root)}\n')
+          print(f'Backup verificado: {len(files)} arquivos, {len(pdfs)} PDFs')
+          PY
+      - name: Disponibilizar ZIP de migração
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEFROAPP_FONTE_MIGRACAO_v420
+          path: NefroAPP-v420/
+          retention-days: 90
+          if-no-files-found: error
