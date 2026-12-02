@@ -10,7 +10,7 @@ const known = [
   'nefroapp-print-logo.png','kfre-calculator.js','sw.js','tfd-sus.html','access-gate.js',
   'favicon.ico','formularios-sus.html','apac-sus.html','app-search.js','tenckhoff.js',
   'vaga-sesma.html','browser-editor.js','favicon-64.png','nefroapp-symbol.png','manifest.webmanifest',
-  'export-action-layout.js',
+  'export-action-layout.js','nefrodrugs/offline.js',
   'downloads/capacitacao-nefrologia-nephro-care-2026.pdf','downloads/glomerulopatias.pdf',
   'downloads/ebook-de-receitas.pdf','downloads/termo-hcq.pdf','downloads/laudo-apac-sus-editavel.pdf',
   'downloads/cartilha-hemodialise.pdf.part-01','downloads/Solicitacao_de_Vaga_Definitiva_e_Transito_SES_MA.pdf',
@@ -22,6 +22,8 @@ const known = [
   'downloads/ebook-nefrologia-guia-de-estudo.pdf'
 ];
 const pdfJsAssets = [
+  "assets/pdfjs/LICENSE",
+  "assets/pdfjs/cmaps/LICENSE",
   "assets/pdfjs/pdf.min.mjs",
   "assets/pdfjs/pdf.worker.min.mjs",
   "assets/pdfjs/standard_fonts/LiberationSans-Regular.ttf",
@@ -303,7 +305,19 @@ await mapLimit(files, 6, async file => {
   if (expected.etag && receivedEtag && expected.etag !== receivedEtag) {
     throw new Error('A origem mudou durante o download: ' + file);
   }
-  const bytes = Buffer.from(await response.arrayBuffer());
+  let bytes = Buffer.from(await response.arrayBuffer());
+  if (file.endsWith('.html')) {
+    // The hosting edge adds an online-only script. It has no local resource in the installer.
+    const html = bytes.toString('utf8');
+    const bodyEnd = html.lastIndexOf('</body>');
+    const scriptStart = html.lastIndexOf('<script>', bodyEnd);
+    const lastScript = html.slice(scriptStart, bodyEnd);
+    if (bodyEnd >= 0 && scriptStart >= 0 && lastScript.endsWith('</script>') &&
+        !lastScript.slice(0, -9).includes('</script>') &&
+        lastScript.includes('window.__CF$cv$params') && lastScript.includes('/cdn-cgi/challenge-platform/')) {
+      bytes = Buffer.from(html.slice(0, scriptStart) + html.slice(bodyEnd), 'utf8');
+    }
+  }
   const target = path.join('dist', ...file.split('/'));
   await mkdir(path.dirname(target), {recursive: true});
   await writeFile(target, bytes);
@@ -325,7 +339,7 @@ const packageData = {
     files: ['main.cjs','preload.cjs','package.json'],
     extraResources: [{from: 'dist', to: 'nefroapp'}],
     publish: [{provider: 'generic', url: 'https://github.com/andersoncrato/nefroapp-windows/releases/latest/download'}],
-    win: {icon: 'dist/nefroapp-symbol.png', target: [{target: 'nsis', arch: ['x64']}]},
+    win: {icon: 'dist/nefroapp-symbol.png', artifactName: 'NefroAPP.Mearim.Setup.${version}.${ext}', target: [{target: 'nsis', arch: ['x64']}]},
     nsis: {oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true,
       createDesktopShortcut: true, createStartMenuShortcut: true, shortcutName: 'NefroAPP Mearim'}
   }
@@ -676,4 +690,37 @@ if (typeof window !== 'undefined') {
 }
 `;
 await writeFile('preload.cjs', preload);
+
+// The hosted reader resolves /downloads against the web origin. In the Windows
+// installation the same directory is next to pdf-reader.html under file://.
+const readerPath = path.join('dist', 'pdf-reader.js');
+const hostedReader = await readFile(readerPath, 'utf8');
+const readerEol = hostedReader.includes('\r\n') ? '\r\n' : '\n';
+const readerEdits = [
+  ["params.get('file') || '', location.origin", "params.get('file') || '', location.href"],
+  [
+    String.raw`  if (file.origin !== location.origin || !file.pathname.startsWith('/downloads/') || !/\.pdf$/i.test(file.pathname)) throw new Error('Arquivo inválido');`,
+    [
+      "  const downloads = new URL('./downloads/', location.href);",
+      "  const name = decodeURIComponent(file.pathname.slice(downloads.pathname.length));",
+      String.raw`  if (new URL('.', file).href !== downloads.href || !/^[^<>:"/\\|?*\x00-\x1f]+\.pdf$/i.test(name)) throw new Error('Arquivo inválido');`
+    ].join(readerEol)
+  ],
+  ["file?.pathname === '/downloads/cartilha-hemodialise.pdf'", "file?.pathname === new URL('./downloads/cartilha-hemodialise.pdf', location.href).pathname"],
+  ["new URL(part, location.origin)", "new URL(part, location.href)"],
+  [
+    "      original.href = assembledUrl;",
+    [
+      "      original.href = assembledUrl;",
+      "      if (window.parent !== window) original.target = '_self';"
+    ].join(readerEol)
+  ]
+];
+let packagedReader = hostedReader;
+for (const [source, replacement] of readerEdits) {
+  if (packagedReader.includes(replacement)) continue;
+  if (!packagedReader.includes(source)) throw new Error('Verifique a compatibilidade do leitor de PDFs com o diretório offline do Windows.');
+  packagedReader = packagedReader.replace(source, replacement);
+}
+if (packagedReader !== hostedReader) await writeFile(readerPath, packagedReader);
 console.log('Conteúdo offline montado: ' + files.length + ' arquivos; versão ' + version + '; SHA-256 ' + siteHash);
