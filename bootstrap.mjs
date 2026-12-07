@@ -269,7 +269,9 @@ async function discover() {
   return [...found].sort();
 }
 
-const files = await discover();
+let files = [], siteHash = 'cópia local';
+if (!process.argv.includes('--local')) {
+files = await discover();
 const metadata = await mapLimit(files, 8, async file => {
   const response = await fetch(urlFor(file), {method: 'HEAD'});
   if (!response.ok) throw new Error('Falha ao verificar recurso: ' + file + ' (' + response.status + ')');
@@ -287,7 +289,7 @@ await mapLimit(unversioned, 4, async item => {
   item.sha256 = hash(Buffer.from(await response.arrayBuffer()));
 });
 const canonical = JSON.stringify(metadata);
-const siteHash = hash(canonical);
+siteHash = hash(canonical);
 await writeFile('site-etags.json', canonical + '\n');
 await writeFile('site-hash.txt', siteHash + '\n');
 
@@ -322,7 +324,20 @@ await mapLimit(files, 6, async file => {
   await mkdir(path.dirname(target), {recursive: true});
   await writeFile(target, bytes);
 });
+}
 const version = process.env.APP_VERSION || '0.263.0';
+// Use the versions of the actual files shipped in this installer.
+const worker = await readFile('dist/sw.js', 'utf8');
+const webVersion = worker.match(/const CACHE\s*=\s*['"]nefroapp-(v\d+)['"]/)?.[1];
+if (!webVersion) throw new Error('Versão web ausente no service worker.');
+const revisionsFile = 'dist/module-revisions.js';
+const archiveMarker = "const archiveTitle=document.createElement('summary');archiveTitle.textContent='Atualizações recentes';";
+const archiveSource = await readFile(revisionsFile, 'utf8');
+if (!archiveSource.includes(archiveMarker)) throw new Error('Estrutura do histórico mudou.');
+const header = 'Atualizações recentes · Windows ' + version + ' · Web ' + webVersion;
+const packagedArchive = archiveSource.replace(/(const archiveTitle=document.createElement\('summary'\);archiveTitle.textContent='Atualizações recentes';)(?:archiveTitle.textContent="[^"]+";)?/,
+  archiveMarker + 'archiveTitle.textContent=' + JSON.stringify(header) + ';');
+await writeFile(revisionsFile, packagedArchive);
 const packageData = {
   name: 'nefroapp-mearim-windows',
   version,
@@ -479,6 +494,15 @@ function enableUpdates() {
   let lastUpdateCheckError = null;
   let lastLoggedProgressStep = -1;
 
+  let currentProgress = null;
+  function showProgress(value) {
+    currentProgress = value;
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    mainWindow.setProgressBar(value === null ? -1 : value / 100);
+    mainWindow.webContents.send('nefroapp:progress', value);
+  }
+  ipcMain.handle('nefroapp:progress-state', () => currentProgress);
+
   const askToUpdate = info => {
     if (!mainWindow || mainWindow.isDestroyed()) return Promise.resolve(false);
     if (updatePromptPromise) return updatePromptPromise;
@@ -498,19 +522,13 @@ function enableUpdates() {
       }
       try {
         logUpdate('INFO', 'User accepted update ' + info.version);
-        await showUpdateMessage({
-          type: 'info',
-          title: 'Baixando atualização',
-          message: 'O download da versão ' + info.version + ' foi iniciado.',
-          detail: 'O instalador é grande. Mantenha o NefroAPP aberto e conectado à internet; a barra de tarefas mostrará o progresso. Quando terminar, aparecerá uma opção para instalar e reiniciar.',
-          buttons: ['Entendi'],
-          defaultId: 0
-        });
+        lastLoggedProgressStep = -1;
+        showProgress(0);
         await autoUpdater.downloadUpdate();
         return true;
       } catch (error) {
         logUpdate('ERROR', 'Update download failed', error);
-        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setProgressBar(-1);
+        showProgress(null);
         await showUpdateMessage({
           type: 'error',
           title: 'Falha ao baixar atualização',
@@ -535,7 +553,7 @@ function enableUpdates() {
   });
   autoUpdater.on('download-progress', progress => {
     const percent = Math.max(0, Math.min(100, Number(progress.percent) || 0));
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setProgressBar(percent / 100);
+    showProgress(percent);
     const step = Math.floor(percent / 10);
     if (step > lastLoggedProgressStep) {
       lastLoggedProgressStep = step;
@@ -545,7 +563,7 @@ function enableUpdates() {
   autoUpdater.on('update-downloaded', info => {
     if (updateInstallStarted) return;
     logUpdate('INFO', 'Update downloaded: ' + (info && info.version));
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setProgressBar(-1);
+    showProgress(null);
     void (async () => {
       const answer = await showUpdateMessage({
         type: 'info',
@@ -682,6 +700,29 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('nefroappDesktop', Object.freeze({
   checkForUpdates: () => ipcRenderer.invoke('nefroapp:check-updates')
 }));
+
+window.addEventListener('DOMContentLoaded', () => {
+  const panel = document.createElement('aside');
+  panel.setAttribute('role', 'status');
+  panel.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483647;background:#123e5a;color:white;padding:12px 16px;border-radius:8px;font:16px system-ui';
+  const label = document.createElement('span');
+  const bar = document.createElement('progress');
+  bar.max = 100;
+  bar.setAttribute('aria-label', 'Download da atualização');
+  bar.style.cssText = 'display:block;width:100%;margin-top:6px';
+  panel.append(label, bar);
+  function render(value) {
+    if (value == null) { panel.remove(); return; }
+    bar.value = value;
+    label.textContent = 'Baixando atualização · ' + Math.floor(value) + '%';
+    if (!panel.isConnected) document.body.append(panel);
+  }
+  let received = false;
+  ipcRenderer.on('nefroapp:progress', (_, value) => { received = true; render(value); });
+  ipcRenderer.invoke('nefroapp:progress-state').then(value => { if (!received) render(value); }).catch(() => {});
+  window.addEventListener('beforeprint', () => { panel.hidden = true; });
+  window.addEventListener('afterprint', () => { panel.hidden = false; });
+});
 
 if (typeof window !== 'undefined') {
   const notifyOnline = () => ipcRenderer.send('nefroapp:network-online');
