@@ -12,14 +12,14 @@ const known = [
   'vaga-sesma.html','browser-editor.js','favicon-64.png','nefroapp-symbol.png','manifest.webmanifest',
   'export-action-layout.js','nefrodrugs/offline.js',
   'downloads/capacitacao-nefrologia-nephro-care-2026.pdf','downloads/glomerulopatias.pdf',
-  'downloads/ebook-de-receitas.pdf','downloads/termo-hcq.pdf','downloads/laudo-apac-sus-editavel.pdf',
+  'downloads/termo-hcq.pdf','downloads/laudo-apac-sus-editavel.pdf',
   'downloads/cartilha-hemodialise.pdf.part-01','downloads/Solicitacao_de_Vaga_Definitiva_e_Transito_SES_MA.pdf',
   'downloads/TFD_interativo_sem_logos.pdf','downloads/termo-dmo.pdf',
-  'downloads/cartilha-hemodialise.pdf.part-02','downloads/ebook-renaldrug-ajuste-de-dose.pdf',
+  'downloads/cartilha-hemodialise.pdf.part-02',
   'downloads/termo-iss.pdf','downloads/lme-atualizado-6-meses.pdf',
-  'downloads/ter-doenca-renal-cronica-alfaepoetina.pdf','downloads/condutas-nefrologia-clinica-dialise.pdf',
+  'downloads/ter-doenca-renal-cronica-alfaepoetina.pdf',
   'downloads/guia-pratico-internapocus-v1.pdf','downloads/Termo_Consentimento_Hemodialise_Editavel.pdf',
-  'downloads/ebook-nefrologia-guia-de-estudo.pdf'
+  
 ];
 const pdfJsAssets = [
   "assets/pdfjs/LICENSE",
@@ -242,6 +242,19 @@ async function discover() {
     const response = await fetch(urlFor(file));
     if (!response.ok) throw new Error('Falha ao ler recurso de origem: ' + file + ' (' + response.status + ')');
     const source = await response.text();
+    // Service-worker document lists name bare files and map them into a
+    // subdirectory, e.g. ["01.webp", ...].map(file => `./ira/assets/${file}`).
+    // Expand those to their real paths instead of treating the bare names
+    // as root files (which 404 and fail the whole check).
+    for (const match of source.matchAll(/\[([^\]]*)\]\s*\.map\(\s*file\s*=>\s*`\.\/([^`$]*)\$\{file\}[^`]*`\)/gs)) {
+      for (const name of match[1].matchAll(/["']([^"']+)["']/g)) {
+        const targetPath = match[2] + name[1];
+        if (/\.(?:m?js|css|html|json|pdf|png|jpe?g|webp|svg|ico|webmanifest|woff2?|ttf|pfb|bcmap)$/i.test(targetPath)) found.add(targetPath);
+      }
+    }
+    // Assets the service worker explicitly answers 410 for were removed on
+    // purpose; do not try to package them.
+    const removed = new Set([...source.matchAll(/url\.pathname\s*===\s*new URL\(["']\.\/([^"']+)["']/g)].map(m => m[1]));
     const candidates = [];
     for (const match of source.matchAll(pattern)) candidates.push({value: match[1], dynamic: false});
     for (const match of source.matchAll(textAsset)) candidates.push({value: match[1], dynamic: true});
@@ -252,13 +265,13 @@ async function discover() {
       const candidate = item.value;
       if (/^(?:https?:|data:|mailto:|tel:|#|\/\/)/i.test(candidate)) continue;
       if (item.dynamic && file !== 'sw.js' && !/^(?:downloads|assets)\//i.test(candidate.replace(/^\.\//,'')) && !(file.startsWith('nefrodrugs/') && /\.json(?:[?#]|$)/i.test(candidate))) continue;
-      if (!candidate.includes('/') && !known.includes(candidate) && !file.includes('/') && file !== 'sw.js') continue;
+      if (!candidate.includes('/') && !known.includes(candidate)) continue;
       const clean = candidate.split(/[?#]/)[0];
       if (!clean) continue;
       const target = new URL(clean, urlFor(file));
       if (target.origin !== new URL(base).origin) continue;
       const targetPath = decodeURIComponent(target.pathname.replace(/^\/+/, ''));
-      if (!targetPath || targetPath.split('/').includes('..')) continue;
+      if (!targetPath || targetPath.split('/').includes('..') || removed.has(targetPath)) continue;
       if (!/\.(?:m?js|css|html|json|pdf|png|jpe?g|webp|svg|ico|webmanifest|woff2?|ttf|pfb|bcmap)$/i.test(targetPath)) continue;
       if (!found.has(targetPath)) {
         found.add(targetPath);
