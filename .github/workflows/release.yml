@@ -1,6 +1,9 @@
 name: Build and publish NefroAPP Windows updates
 
 on:
+  push:
+    branches: [main]
+    paths: [windows-source.json]
   schedule:
     - cron: "17 * * * *"
   workflow_dispatch:
@@ -27,7 +30,9 @@ jobs:
           node-version: 22
 
       - name: Check deployed NefroAPP files
-        run: node bootstrap.mjs --check
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_EVENT_NAME -eq 'push') { node bootstrap.mjs --check --approved } else { node bootstrap.mjs --check }
 
       - name: Skip when the hosted app did not change
         id: change
@@ -48,7 +53,9 @@ jobs:
 
       - name: Download the hosted app for offline use
         if: steps.change.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
-        run: node bootstrap.mjs
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_EVENT_NAME -eq 'push') { node bootstrap.mjs --approved } else { node bootstrap.mjs }
 
       - name: Install desktop build dependencies
         if: steps.change.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
@@ -57,6 +64,11 @@ jobs:
       - name: Build the Windows installer
         if: steps.change.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
         run: npm run dist:win
+
+      - name: Verify the installed app and upgrade from the previous release on Windows
+        if: steps.change.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        run: ./verify-release.ps1
 
       - name: Add source fingerprints to the release
         if: steps.change.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
