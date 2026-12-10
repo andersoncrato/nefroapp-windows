@@ -282,8 +282,72 @@ async function discover() {
   return [...found].sort();
 }
 
+function offlineBytes(file, bytes) {
+  if (file.endsWith('.html')) {
+    // The hosting edge adds an online-only script. It has no local resource in the installer.
+    const html = bytes.toString('utf8');
+    const bodyEnd = html.lastIndexOf('</body>');
+    const scriptStart = html.lastIndexOf('<script>', bodyEnd);
+    const lastScript = html.slice(scriptStart, bodyEnd);
+    if (bodyEnd >= 0 && scriptStart >= 0 && lastScript.endsWith('</script>') &&
+        !lastScript.slice(0, -9).includes('</script>') &&
+        lastScript.includes('window.__CF$cv$params') && lastScript.includes('/cdn-cgi/challenge-platform/')) {
+      bytes = Buffer.from(html.slice(0, scriptStart) + html.slice(bodyEnd), 'utf8');
+    }
+  }
+  return bytes;
+}
+
+async function getSourceFile(file) {
+  const url = urlFor(file);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const response = await fetch(url, {signal: AbortSignal.timeout(90000)});
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      return Buffer.from(await response.arrayBuffer());
+    } catch (error) {
+      if (attempt === 2) throw new Error('Falha ao baixar ' + file, {cause: error});
+      await new Promise(resolve => setTimeout(resolve, (attempt + 1) * 1200));
+    }
+  }
+}
+
+async function prepareApprovedSource(manifest, checkOnly) {
+  const metadata = Object.entries(manifest.files).map(([path, sha256]) => ({path, sha256}));
+  const siteHash = hash(JSON.stringify(manifest));
+  await writeFile('site-etags.json', JSON.stringify(metadata) + '\n');
+  await writeFile('site-hash.txt', siteHash + '\n');
+  if (checkOnly) return;
+  await mapLimit(metadata, 8, async entry => {
+    const raw = await getSourceFile(entry.path);
+    let bytes = raw;
+    if (hash(raw) !== entry.sha256) bytes = offlineBytes(entry.path, raw);
+    if (hash(bytes) !== entry.sha256) throw new Error('Conteúdo diferente da versão aprovada: ' + entry.path);
+    const target = path.join('dist', entry.path);
+    await mkdir(path.dirname(target), {recursive: true});
+    await writeFile(target, bytes);
+  });
+  const farmPath = 'dist/farmacia-popular-elenco.json';
+  const farm = JSON.parse(await readFile(farmPath, 'utf8'));
+  if (farm.source_sha256 !== manifest.farmaciaPopular.sourceSha256) throw new Error('Elenco Farmácia Popular alterado.');
+  farm.last_checked_on = manifest.farmaciaPopular.checkedOn;
+  farm.last_check_attempt_on = manifest.farmaciaPopular.checkedOn;
+  await writeFile(farmPath, JSON.stringify(farm, null, 2) + '\n');
+}
+
 let files = [], siteHash = 'cópia local';
 if (!process.argv.includes('--local')) {
+const manifest = JSON.parse(await readFile(new URL('windows-source.json', import.meta.url), 'utf8'));
+const liveWorker = await getSourceFile('sw.js');
+const pinned = hash(liveWorker) === manifest.files['sw.js'];
+if (process.argv.includes('--approved') && !pinned) throw new Error('O site mudou desde a versão aprovada.');
+if (pinned) {
+  files = Object.keys(manifest.files);
+  await prepareApprovedSource(manifest, process.argv.includes('--check'));
+  siteHash = hash(JSON.stringify(manifest));
+  console.log('Versão aprovada ' + manifest.webVersion + ': ' + files.length + ' arquivos, SHA-256 ' + siteHash);
+  if (process.argv.includes('--check')) process.exit(0);
+} else {
 files = await discover();
 const metadata = await mapLimit(files, 8, async file => {
   const response = await fetch(urlFor(file), {method: 'HEAD'});
@@ -321,22 +385,12 @@ await mapLimit(files, 6, async file => {
     throw new Error('A origem mudou durante o download: ' + file);
   }
   let bytes = Buffer.from(await response.arrayBuffer());
-  if (file.endsWith('.html')) {
-    // The hosting edge adds an online-only script. It has no local resource in the installer.
-    const html = bytes.toString('utf8');
-    const bodyEnd = html.lastIndexOf('</body>');
-    const scriptStart = html.lastIndexOf('<script>', bodyEnd);
-    const lastScript = html.slice(scriptStart, bodyEnd);
-    if (bodyEnd >= 0 && scriptStart >= 0 && lastScript.endsWith('</script>') &&
-        !lastScript.slice(0, -9).includes('</script>') &&
-        lastScript.includes('window.__CF$cv$params') && lastScript.includes('/cdn-cgi/challenge-platform/')) {
-      bytes = Buffer.from(html.slice(0, scriptStart) + html.slice(bodyEnd), 'utf8');
-    }
-  }
+  bytes = offlineBytes(file, bytes);
   const target = path.join('dist', ...file.split('/'));
   await mkdir(path.dirname(target), {recursive: true});
   await writeFile(target, bytes);
 });
+}
 }
 const version = process.env.APP_VERSION || '0.263.0';
 // Use the versions of the actual files shipped in this installer.
