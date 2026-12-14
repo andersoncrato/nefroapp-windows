@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 
 const base = 'https://nefroapp-mearim.andersoncrato.chatgpt.site/';
@@ -11,11 +11,13 @@ const known = [
   'favicon.ico','formularios-sus.html','apac-sus.html','app-search.js','tenckhoff.js',
   'vaga-sesma.html','browser-editor.js','favicon-64.png','nefroapp-symbol.png','manifest.webmanifest',
   'export-action-layout.js','nefrodrugs/offline.js',
-  'downloads/capacitacao-nefrologia-nephro-care-2026.pdf','downloads/glomerulopatias.pdf',
+  'downloads/glomerulopatias.pdf','downloads/folder-hemodialise.pdf',
   'downloads/termo-hcq.pdf','downloads/laudo-apac-sus-editavel.pdf',
-  'downloads/cartilha-hemodialise.pdf.part-01','downloads/Solicitacao_de_Vaga_Definitiva_e_Transito_SES_MA.pdf',
+  'downloads/folder-hemodialise-a4.pdf','downloads/Solicitacao_de_Vaga_Definitiva_e_Transito_SES_MA.pdf',
   'downloads/TFD_interativo_sem_logos.pdf','downloads/termo-dmo.pdf',
-  'downloads/cartilha-hemodialise.pdf.part-02',
+  'downloads/diario-cartao-hemodialise.pdf',
+  'assets/access-background.svg','assets/inter-400.woff','assets/inter-700.woff',
+  'assets/inter-OFL.txt','assets/farmacia-popular-simbolo.png','assets/pocus-card-icon.png',
   'downloads/termo-iss.pdf','downloads/lme-atualizado-6-meses.pdf',
   'downloads/ter-doenca-renal-cronica-alfaepoetina.pdf',
   'downloads/guia-pratico-internapocus-v1.pdf','downloads/Termo_Consentimento_Hemodialise_Editavel.pdf',
@@ -286,7 +288,8 @@ function offlineBytes(file, bytes) {
   if (file.endsWith('.html')) {
     // The hosting edge adds an online-only script. It has no local resource in the installer.
     const html = bytes.toString('utf8');
-    const bodyEnd = html.lastIndexOf('</body>');
+    // Some documents (including NefroECG) receive the extra script at EOF.
+    const bodyEnd = html.endsWith('</script>') ? html.length : html.lastIndexOf('</body>');
     const scriptStart = html.lastIndexOf('<script>', bodyEnd);
     const lastScript = html.slice(scriptStart, bodyEnd);
     if (bodyEnd >= 0 && scriptStart >= 0 && lastScript.endsWith('</script>') &&
@@ -799,36 +802,42 @@ if (typeof window !== 'undefined') {
 `;
 await writeFile('preload.cjs', preload);
 
-// The hosted reader resolves /downloads against the web origin. In the Windows
-// installation the same directory is next to pdf-reader.html under file://.
+// The reader receives link.pathname from the cards and forms. Map only PDFs
+// actually shipped with this app, including the nested NEFROCARDS directory.
 const readerPath = path.join('dist', 'pdf-reader.js');
 const hostedReader = await readFile(readerPath, 'utf8');
 const readerEol = hostedReader.includes('\r\n') ? '\r\n' : '\n';
-const readerEdits = [
-  ["params.get('file') || '', location.origin", "params.get('file') || '', location.href"],
-  [
-    String.raw`  if (file.origin !== location.origin || !file.pathname.startsWith('/downloads/') || !/\.pdf$/i.test(file.pathname)) throw new Error('Arquivo inválido');`,
-    [
-      "  const downloads = new URL('./downloads/', location.href);",
-      "  const name = decodeURIComponent(file.pathname.slice(downloads.pathname.length));",
-      String.raw`  if (new URL('.', file).href !== downloads.href || !/^[^<>:"/\\|?*\x00-\x1f]+\.pdf$/i.test(name)) throw new Error('Arquivo inválido');`
-    ].join(readerEol)
-  ],
-  ["file?.pathname === '/downloads/cartilha-hemodialise.pdf'", "file?.pathname === new URL('./downloads/cartilha-hemodialise.pdf', location.href).pathname"],
-  ["new URL(part, location.origin)", "new URL(part, location.href)"],
-  [
-    "      original.href = assembledUrl;",
-    [
-      "      original.href = assembledUrl;",
-      "      if (window.parent !== window) original.target = '_self';"
-    ].join(readerEol)
-  ]
-];
+const bundledPdfs = (await readdir('dist/downloads', {recursive: true, withFileTypes: true}))
+  .filter(entry => entry.isFile() && /\.pdf$/i.test(entry.name))
+  .map(entry => path.relative('dist', path.join(entry.parentPath, entry.name)).split(path.sep).join('/'))
+  .sort();
+if (!bundledPdfs.length) throw new Error('Nenhum PDF encontrado para o leitor local.');
+const sourceValidation = /^  file = new URL\(params\.get\('file'\) \|\| '', location\.origin\);\r?\n  if \(file\.origin !== location\.origin \|\| !file\.pathname\.startsWith\('\/downloads\/'\).*throw new Error\('Arquivo inválido'\);$/m;
+const localValidation = [
+  '  // NefroAPP Windows: use the canonical local URL from the installed inventory.',
+  '  const bundledPdfs = ' + JSON.stringify(bundledPdfs) + ';',
+  "  const requested = params.get('file');",
+  "  for (const path of bundledPdfs) {",
+  "    const local = new URL('./' + path.split('/').map(encodeURIComponent).join('/'), location.href);",
+  "    if ([local.pathname, decodeURIComponent(local.pathname), local.href, path, './' + path, '/' + path, '/' + encodeURI(path)].includes(requested)) {",
+  '      file = local;',
+  '      break;',
+  '    }',
+  '  }',
+  "  if (!file) {",
+  "    original.style.display = download.style.display = 'none';",
+  "    throw new Error('Arquivo inválido');",
+  "  }"
+].join(readerEol);
+const originalLink = 'original.href = file.href;';
+const embeddedLink = originalLink + " if (window.parent !== window) original.target = '_self';";
 let packagedReader = hostedReader;
-for (const [source, replacement] of readerEdits) {
-  if (packagedReader.includes(replacement)) continue;
-  if (!packagedReader.includes(source)) throw new Error('Verifique a compatibilidade do leitor de PDFs com o diretório offline do Windows.');
-  packagedReader = packagedReader.replace(source, replacement);
+if (sourceValidation.test(hostedReader)) {
+  packagedReader = hostedReader.replace(sourceValidation, () => localValidation);
 }
+if (!packagedReader.includes(localValidation) || !packagedReader.includes(originalLink)) {
+  throw new Error('Verifique a compatibilidade do leitor de PDFs com o diretório offline do Windows.');
+}
+if (!packagedReader.includes(embeddedLink)) packagedReader = packagedReader.replace(originalLink, embeddedLink);
 if (packagedReader !== hostedReader) await writeFile(readerPath, packagedReader);
 console.log('Conteúdo offline montado: ' + files.length + ' arquivos; versão ' + version + '; SHA-256 ' + siteHash);
