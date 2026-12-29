@@ -3,7 +3,7 @@ name: Build and publish NefroAPP Windows updates
 on:
   push:
     branches: [main]
-    paths: [windows-source.json]
+    paths: [windows-source.json, windows-release-request.json]
   schedule:
     - cron: "17 * * * *"
   workflow_dispatch:
@@ -23,16 +23,27 @@ jobs:
     steps:
       - name: Check out updater configuration
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - name: Check deployed NefroAPP files
+      - name: Determine release source and requested version
         shell: pwsh
         run: |
-          if ($env:GITHUB_EVENT_NAME -eq 'push') { node bootstrap.mjs --check --approved } else { node bootstrap.mjs --check }
+          $approved = "false"
+          if ($env:GITHUB_EVENT_NAME -eq 'push') {
+            $event = Get-Content $env:GITHUB_EVENT_PATH -Raw | ConvertFrom-Json
+            $changed = @(git diff --name-only $event.before $event.after)
+            if ($LASTEXITCODE -ne 0) { throw 'Could not determine changed files' }
+            if ($changed -contains 'windows-release-request.json') {
+              $requested = (Get-Content windows-release-request.json -Raw | ConvertFrom-Json).webVersion
+              if ($requested -notmatch '^v[0-9]+        shell: pwsh
+        run: |
+          if ($env:APPROVED_SOURCE -eq 'true') { node bootstrap.mjs --check --approved } else { node bootstrap.mjs --check }
 
       - name: Skip when the hosted app did not change
         id: change
@@ -55,7 +66,92 @@ jobs:
         if: steps.change.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
         shell: pwsh
         run: |
-          if ($env:GITHUB_EVENT_NAME -eq 'push') { node bootstrap.mjs --approved } else { node bootstrap.mjs }
+          if ($env:APPROVED_SOURCE -eq 'true') { node bootstrap.mjs --approved } else { node bootstrap.mjs }
+
+      - name: Confirm requested web version before packaging
+        if: steps.change.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        run: |
+          if ($env:REQUESTED_WEB_VERSION) {
+            $worker = Get-Content dist/sw.js -Raw
+            $match = [regex]::Match($worker, 'const CACHE\s*=\s*[''"]nefroapp-(v\d+)[''"]')
+            if (!$match.Success -or $match.Groups[1].Value -ne $env:REQUESTED_WEB_VERSION) {
+              throw "The deployed source does not match the requested web version"
+            }
+          }
+
+      - name: Install desktop build dependencies
+        if: steps.change.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
+        run: npm install --no-audit --no-fund
+
+      - name: Build the Windows installer
+        if: steps.change.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
+        run: npm run dist:win
+
+      - name: Verify the installed app and upgrade from the previous release on Windows
+        if: steps.change.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        run: ./verify-release.ps1
+
+      - name: Add source fingerprints to the release
+        if: steps.change.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        run: |
+          Copy-Item site-hash.txt release/site-hash.txt
+          Copy-Item site-etags.json release/site-etags.json
+
+      - name: Publish the installer and update metadata
+        if: steps.change.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.APP_VERSION }}
+          name: NefroAPP Windows ${{ env.APP_VERSION }}
+          body: |
+            Instalador offline do NefroAPP Mearim.
+            Esta versão inclui os arquivos publicados no site oficial do aplicativo e verifica atualizações ao iniciar.
+          files: |
+            release/*.exe
+            release/latest.yml
+            release/*.blockmap
+            release/site-hash.txt
+            release/site-etags.json
+          make_latest: true
+          fail_on_unmatched_files: true
+) { throw 'Invalid requested web version' }
+              "REQUESTED_WEB_VERSION=$requested" >> $env:GITHUB_ENV
+            } elseif ($changed -contains 'windows-source.json') {
+              $approved = "true"
+            } else { throw 'Release source not identified' }
+          }
+          "APPROVED_SOURCE=$approved" >> $env:GITHUB_ENV
+
+      - name: Check deployed NefroAPP files
+        shell: pwsh
+        run: |
+          if ($env:APPROVED_SOURCE -eq 'true') { node bootstrap.mjs --check --approved } else { node bootstrap.mjs --check }
+
+      - name: Skip when the hosted app did not change
+        id: change
+        shell: pwsh
+        run: |
+          $current = (Get-Content site-hash.txt -Raw).Trim()
+          $previous = ""
+          try {
+            $previous = (Invoke-RestMethod "https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download/site-hash.txt").Trim()
+          } catch {
+            $previous = ""
+          }
+          if ($current -eq $previous) {
+            "changed=false" >> $env:GITHUB_OUTPUT
+          } else {
+            "changed=true" >> $env:GITHUB_OUTPUT
+          }
+
+      - name: Download the hosted app for offline use
+        if: steps.change.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        run: |
+          if ($env:APPROVED_SOURCE -eq 'true') { node bootstrap.mjs --approved } else { node bootstrap.mjs }
 
       - name: Install desktop build dependencies
         if: steps.change.outputs.changed == 'true' || github.event_name == 'workflow_dispatch'
