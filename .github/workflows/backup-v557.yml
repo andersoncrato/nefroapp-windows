@@ -1,0 +1,30 @@
+name: Export verified NefroAPP v557 installer for backup
+on:
+  workflow_run:
+    workflows: ["Build and publish NefroAPP Windows updates"]
+    types: [completed]
+permissions:
+  contents: read
+jobs:
+  backup:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_sha == '3a699fb9edabbb6357c9998fa4cb27d46ea934fb'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v0.263.${{ github.event.workflow_run.run_number }}
+    steps:
+      - name: Retrieve exact published release
+        run: |
+          set -euo pipefail
+          mkdir backup
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.exe' --pattern 'latest.yml' --pattern '*.blockmap' --pattern 'site-hash.txt' --pattern 'site-etags.json' --dir backup
+          cd backup
+          test "$(find . -maxdepth 1 -name '*.exe' | wc -l)" -eq 1
+          sha256sum *.exe latest.yml *.blockmap site-hash.txt site-etags.json > SHA256SUMS.txt
+      - name: Export verified release files
+        uses: actions/upload-artifact@v4
+        with:
+          name: NefroAPP-v557-Windows-backup
+          path: backup/
+          if-no-files-found: error
+          retention-days: 14
