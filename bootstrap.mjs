@@ -11,7 +11,7 @@ const known = [
   'favicon.ico','formularios-sus.html','apac-sus.html','app-search.js','tenckhoff.js',
   'vaga-sesma.html','browser-editor.js','favicon-64.png','nefroapp-symbol.png','manifest.webmanifest',
   'export-action-layout.js','nefrodrugs/offline.js',
-  'downloads/glomerulopatias.pdf','downloads/folder-hemodialise.pdf',
+  'downloads/folder-hemodialise.pdf',
   'downloads/termo-hcq.pdf','downloads/laudo-apac-sus-editavel.pdf',
   'downloads/folder-hemodialise-a4.pdf','downloads/Solicitacao_de_Vaga_Definitiva_e_Transito_SES_MA.pdf',
   'downloads/TFD_interativo_sem_logos.pdf','downloads/termo-dmo.pdf',
