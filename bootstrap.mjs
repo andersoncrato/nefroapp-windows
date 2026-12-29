@@ -232,6 +232,7 @@ async function mapLimit(items, limit, fn) {
 async function discover() {
   const found = new Set([...known, ...pdfJsAssets]);
   const queue = ['index.html','nefrodrugs/index.html','sw.js'];
+  const referenced = new Set(queue);
   const seen = new Set();
   const pattern = /(?:src|href|poster|data-src)\s*=\s*["']([^"'#]+)["']/gi;
   const textAsset = /["']((?:\/?[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.(?:m?js|css|html|json|pdf|png|jpe?g|webp|svg|ico|webmanifest|woff2?|ttf|pfb|bcmap)(?:\?[^"']*)?)["']/gi;
@@ -251,7 +252,7 @@ async function discover() {
     for (const match of source.matchAll(/\[([^\]]*)\]\s*\.map\(\s*file\s*=>\s*`\.\/([^`$]*)\$\{file\}[^`]*`\)/gs)) {
       for (const name of match[1].matchAll(/["']([^"']+)["']/g)) {
         const targetPath = match[2] + name[1];
-        if (/\.(?:m?js|css|html|json|pdf|png|jpe?g|webp|svg|ico|webmanifest|woff2?|ttf|pfb|bcmap)$/i.test(targetPath)) found.add(targetPath);
+        if (/\.(?:m?js|css|html|json|pdf|png|jpe?g|webp|svg|ico|webmanifest|woff2?|ttf|pfb|bcmap)$/i.test(targetPath)) { found.add(targetPath); referenced.add(targetPath); }
       }
     }
     // Assets the service worker explicitly answers 410 for were removed on
@@ -267,7 +268,7 @@ async function discover() {
       const candidate = item.value;
       if (/^(?:https?:|data:|mailto:|tel:|#|\/\/)/i.test(candidate)) continue;
       if (item.dynamic && file !== 'sw.js' && !/^(?:downloads|assets)\//i.test(candidate.replace(/^\.\//,'')) && !(file.startsWith('nefrodrugs/') && /\.json(?:[?#]|$)/i.test(candidate))) continue;
-      if (!candidate.includes('/') && !known.includes(candidate)) continue;
+      if (!candidate.includes('/') && !known.includes(candidate) && (item.dynamic || !/\.(?:m?js|css|html|json|pdf|png|jpe?g|webp|svg|ico|webmanifest|woff2?|ttf|pfb|bcmap)(?:[?#]|$)/i.test(candidate))) continue;
       const clean = candidate.split(/[?#]/)[0];
       if (!clean) continue;
       const target = new URL(clean, urlFor(file));
@@ -275,13 +276,12 @@ async function discover() {
       const targetPath = decodeURIComponent(target.pathname.replace(/^\/+/, ''));
       if (!targetPath || targetPath.split('/').includes('..') || removed.has(targetPath)) continue;
       if (!/\.(?:m?js|css|html|json|pdf|png|jpe?g|webp|svg|ico|webmanifest|woff2?|ttf|pfb|bcmap)$/i.test(targetPath)) continue;
-      if (!found.has(targetPath)) {
-        found.add(targetPath);
-        if (/\.(?:html|js|css|webmanifest)$/i.test(targetPath)) queue.push(targetPath);
-      }
+      referenced.add(targetPath);
+      found.add(targetPath);
+      if (!seen.has(targetPath) && /\.(?:html|js|css|webmanifest)$/i.test(targetPath)) queue.push(targetPath);
     }
   }
-  return [...found].sort();
+  return {files: [...found].sort(), referenced};
 }
 
 function offlineBytes(file, bytes) {
@@ -351,10 +351,18 @@ if (pinned) {
   console.log('Versão aprovada ' + manifest.webVersion + ': ' + files.length + ' arquivos, SHA-256 ' + siteHash);
   if (process.argv.includes('--check')) process.exit(0);
 } else {
-files = await discover();
-const metadata = await mapLimit(files, 8, async file => {
+const inventory = await discover();
+files = inventory.files;
+const results = await mapLimit(files, 8, async file => {
   const response = await fetch(urlFor(file), {method: 'HEAD'});
-  if (!response.ok) throw new Error('Falha ao verificar recurso: ' + file + ' (' + response.status + ')');
+  if (!response.ok) {
+    // Only an old PDF seed that is not referenced by the current site may be absent.
+    if ([404, 410].includes(response.status) && known.includes(file) && /^downloads\/.+\.pdf$/i.test(file) && !inventory.referenced.has(file)) {
+      console.warn('PDF legado não referenciado, ausente na origem: ' + file);
+      return {obsolete: file};
+    }
+    return {failed: file + ' (' + response.status + ')'};
+  }
   return {
     path: file,
     etag: response.headers.get('etag') || '',
@@ -362,6 +370,10 @@ const metadata = await mapLimit(files, 8, async file => {
     size: response.headers.get('content-length') || ''
   };
 });
+const failures = results.filter(item => item.failed).map(item => item.failed);
+if (failures.length) throw new Error('Falha ao verificar recursos:\n' + failures.join('\n'));
+const metadata = results.filter(item => !item.obsolete);
+files = metadata.map(item => item.path);
 const unversioned = metadata.filter(item => !item.etag && !item.modified && !item.size);
 await mapLimit(unversioned, 4, async item => {
   const response = await fetch(urlFor(item.path));
